@@ -65,6 +65,14 @@ class RequestClientException(NonRetryableException):
     """Exception which is thrown when server returns any 4xx response."""
 
 
+class RequestUnsupportedException(RequestClientException):
+    """Exception which is thrown when server returns an 404 NOT FOUND or 405 METHOD NOT ALLOWED response.
+
+    It marks an endpoint or method the account's ecosystem does not offer, as opposed to a temporary failure.
+    It is a RequestClientException, so existing handlers keep catching it.
+    """
+
+
 class RequestServerException(RetryableException):
     """Exception which is thrown when server returns any 5xx response."""
 
@@ -86,6 +94,8 @@ def client_error_handler() -> Generator[None]:
             raise RequestUnauthorizedException("Access token is invalid or expired. Refresh the access token and try again.", e.request, e.response) from e
         if e.response.status_code == codes.TOO_MANY_REQUESTS:
             raise RequestBackoffException("Client is sending too many requests. Reduce the frequency at which API is accessed and try again.", e.request, e.response)
+        if e.response.status_code in (codes.NOT_FOUND, codes.METHOD_NOT_ALLOWED):
+            raise RequestUnsupportedException("Server does not offer this endpoint or method for the account. Don't retry the request.", e.request, e.response) from e
         if codes.is_client_error(e.response.status_code):
             raise RequestClientException("Server processed the request and returned a 4xx response. Don't retry the request without changing the arguments as the new request will fail again with the same error.", e.request, e.response) from e
         if codes.is_server_error(e.response.status_code):

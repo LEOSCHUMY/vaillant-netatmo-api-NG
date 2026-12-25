@@ -7,7 +7,7 @@ than silently selecting an arbitrary temperature.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import isfinite
 
 
@@ -38,10 +38,19 @@ class InvalidHomeStatusResponse(ValueError):
 
 @dataclass(frozen=True)
 class HomeStatus:
-    """Room and module readings from one homestatus response, without caching."""
+    """Room and module readings from one homestatus response, without caching.
+
+    room_records and module_records hold the raw records by stable ID, for fields
+    without a typed attribute (for example heating_power_request, humidity,
+    water_pressure, wifi_strength, rf_strength). A field absent from a record was
+    not reported; 0 and False are reported values. Conflicting duplicate records
+    are left out. Equality compares the raw records too; repr leaves them out.
+    """
 
     rooms: dict[str, RoomStatus]
     boiler_statuses: dict[str, bool]
+    room_records: dict[str, dict] = field(default_factory=dict, repr=False)
+    module_records: dict[str, dict] = field(default_factory=dict, repr=False)
 
 
 def parse_home_status_snapshot(response: dict, expected_home_id: str) -> HomeStatus:
@@ -63,9 +72,10 @@ def parse_home_status_snapshot(response: dict, expected_home_id: str) -> HomeSta
     ):
         raise InvalidHomeStatusResponse("Home status does not match requested home")
 
+    room_records = _records_by_id(home.get("rooms"))
     modules = home.get("modules")
     if not isinstance(modules, list):
-        return HomeStatus(rooms, {})
+        return HomeStatus(rooms, {}, room_records)
     readings: dict[str, bool] = {}
     rejected: set[str] = set()
     for record in modules:
@@ -84,7 +94,25 @@ def parse_home_status_snapshot(response: dict, expected_home_id: str) -> HomeSta
             rejected.add(module_id)
             continue
         readings[module_id] = value
-    return HomeStatus(rooms, readings)
+    return HomeStatus(rooms, readings, room_records, _records_by_id(modules))
+
+
+def _records_by_id(records: object) -> dict[str, dict]:
+    """Index records by ID, collapsing identical duplicates and dropping conflicting ones."""
+    result: dict[str, dict] = {}
+    rejected: set[str] = set()
+    for record in records if isinstance(records, list) else []:
+        if not isinstance(record, dict):
+            continue
+        record_id = record.get("id")
+        if not isinstance(record_id, str) or not record_id or record_id in rejected:
+            continue
+        if record_id in result and result[record_id] != record:
+            del result[record_id]
+            rejected.add(record_id)
+            continue
+        result[record_id] = dict(record)
+    return result
 
 
 def parse_home_status(response: dict) -> dict[str, RoomStatus]:

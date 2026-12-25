@@ -5,17 +5,28 @@ from __future__ import annotations
 import json
 import logging
 
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, time
 from enum import Enum
-from typing import AsyncGenerator, Callable
+from typing import AsyncGenerator, Callable, Generator
 
-from httpx import AsyncClient
+from httpx import AsyncClient, TransportError
+from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt, wait_random_exponential
 
 from .home import Home, Room, ThermMode, TemperatureControlMode, ThermSetpointMode
 from .homestatus import HomeStatus, RoomStatus, parse_home_status, parse_home_status_snapshot
-from .base import BaseClient
-from .errors import NonOkResponseException, UnsuportedArgumentsException
+from .base import _API_HOST, BaseClient
+from .ecosystem import VAILLANT_PROFILE, EcosystemProfile, OptionalReadPolicy
+from .errors import (
+    NetworkException,
+    NetworkTimeoutException,
+    NonOkResponseException,
+    RequestServerException,
+    RequestUnsupportedException,
+    UnsuportedArgumentsException,
+    client_error_handler,
+)
+from .settings import HomeSettings, parse_home_settings, valid_detailed_home, valid_home_config, valid_readonly_modules
 from .thermostat_auth import ThermostatAuth
 from .time import now
 from .token import Token, TokenStore
@@ -48,6 +59,8 @@ def _log_response_timestamp_fields(value: object, prefix: str) -> None:
 
 _HOMES_DATA_PATH = "api/homesdata"
 _HOME_STATUS_PATH = "syncapi/v1/homestatus"
+_GET_CONFIGS_PATH = "syncapi/v1/getconfigs"
+_GET_READONLY_DEVICE_STATE_PATH = "syncapi/v1/getreadonlydevicestate"
 _VAILLANT_APP_VERSION = "2.4.5.0"
 _SET_HOME_DATA = "api/sethomedata"
 _SET_STATE = "syncapi/v1/setstate"
@@ -66,6 +79,7 @@ _VAILLANT_SYNC_DEVICE_ID = "all"
 _VAILLANT_APP_ID = "app_thermostat_vaillant"
 _RESPONSE_STATUS_OK = "ok"
 _SETPOINT_DEFAULT_DURATION_MINS = 120
+_OPTIONAL_READ_RETRY_ERRORS = (NetworkTimeoutException, NetworkException, RequestServerException)
 
 
 @asynccontextmanager
@@ -74,11 +88,12 @@ async def thermostat_client(
     client_secret: str,
     token: Token,
     on_token_update: Callable[[Token], None],
+    profile: EcosystemProfile = VAILLANT_PROFILE,
 ) -> AsyncGenerator[ThermostatClient, None]:
     client = AsyncClient()
     token_store = TokenStore(client_id, client_secret, token, on_token_update)
 
-    c = ThermostatClient(client, token_store)
+    c = ThermostatClient(client, token_store, profile=profile)
 
     try:
         yield c
@@ -97,14 +112,19 @@ class ThermostatClient(BaseClient):
         self,
         client: AsyncClient,
         token_store: TokenStore,
+        profile: EcosystemProfile = VAILLANT_PROFILE,
+        optional_read_policy: OptionalReadPolicy = OptionalReadPolicy(),
     ) -> None:
         """
         Create new thermostat client instance.
 
-        Uses the provided parameters to instantiate the BaseClient class.
+        Uses the provided parameters to instantiate the BaseClient class. The defaults keep the
+        Vaillant vSMART behaviour of earlier releases.
         """
 
         super().__init__(client, ThermostatAuth(token_store))
+        self.profile = profile
+        self.optional_read_policy = optional_read_policy
 
     async def async_get_homes_data(self) -> list[Home]:
         """
@@ -114,8 +134,8 @@ class ThermostatClient(BaseClient):
         """
         path = _HOMES_DATA_PATH
         data = {
-            "app_type": _VAILLANT_APP_ID,
-            "app_identifier": _VAILLANT_APP_ID,
+            "app_type": self.profile.app_identifier,
+            "app_identifier": self.profile.app_identifier,
             "sync_measurements": True,
         }
 
@@ -164,6 +184,78 @@ class ThermostatClient(BaseClient):
                 "app_version": _VAILLANT_APP_VERSION,
             },
         )
+
+    async def async_get_detailed_home(self, home_id: str) -> HomeSettings:
+        """Optional read: one home's homesdata record with detailed_config.
+
+        The raw record carries the advanced heating settings of its modules (heating type,
+        algorithm, heating curve, hysteresis, PID period); dhw_control is also typed.
+        Raises NonOkResponseException when the response is not valid or does not contain
+        the home exactly once.
+        """
+        response = await self._optional_read(_HOMES_DATA_PATH, {"home_id": _home_id(home_id), "detailed_config": True})
+        return parse_home_settings(valid_detailed_home(response, home_id, _HOMES_DATA_PATH))
+
+    async def async_get_home_config(self, home_id: str) -> HomeSettings:
+        """Optional read: the getconfigs home record (hot water settings and limits).
+
+        dhw_always_on is typed; the other fields are in the raw record.
+        With the GET fallback of the profile the home ID is part of the URL, so httpx's
+        INFO logging shows it.
+        """
+        response = await self._optional_read(_GET_CONFIGS_PATH, {"home_id": _home_id(home_id)}, sync=True)
+        return parse_home_settings(valid_home_config(response, home_id, _GET_CONFIGS_PATH))
+
+    async def async_get_readonly_device_states(self) -> list[dict]:
+        """Optional read: getreadonlydevicestate module records. An empty list is valid."""
+        response = await self._optional_read(_GET_READONLY_DEVICE_STATE_PATH, {}, sync=True)
+        return valid_readonly_modules(response, _GET_READONLY_DEVICE_STATE_PATH)
+
+    async def _optional_read(self, path: str, params: dict, sync: bool = False) -> object:
+        """Run an optional read under the bounded optional_read_policy.
+
+        Only timeouts, network errors and 5xx responses are retried. Rate-limited,
+        unsupported and redirected requests are raised at once, unauthorized ones after
+        the token refresh and one repeat done by ThermostatAuth. A body that is not JSON
+        raises NonOkResponseException.
+        """
+        policy = self.optional_read_policy
+        retrying = AsyncRetrying(
+            retry=retry_if_exception_type(_OPTIONAL_READ_RETRY_ERRORS),
+            stop=stop_after_attempt(policy.attempts),
+            wait=wait_random_exponential(multiplier=0.5, max=policy.max_wait),
+            reraise=True,
+        )
+        async for attempt in retrying:
+            with attempt:
+                return await self._optional_request(path, params, sync)
+
+    async def _optional_request(self, path: str, params: dict, sync: bool) -> object:
+        timeout = self.optional_read_policy.timeout
+        try:
+            with _optional_read_error_handler():
+                response = await self._client.post(
+                    f"{_API_HOST}{path}", json=params, auth=self._auth, timeout=timeout
+                )
+                response.raise_for_status()
+        except RequestUnsupportedException as ex:
+            if not (sync and self.profile.sync_get_fallback and ex.response["status_code"] == 405):
+                raise
+            # Some ecosystems serve the sync reads only by GET. The JSON content type makes
+            # ThermostatAuth send the Bearer token.
+            with _optional_read_error_handler():
+                response = await self._client.get(
+                    f"{_API_HOST}{path}",
+                    params=params,
+                    headers={"content-type": "application/json"},
+                    auth=self._auth,
+                    timeout=timeout,
+                )
+                response.raise_for_status()
+        try:
+            return response.json()
+        except ValueError:
+            raise NonOkResponseException("Response is not valid JSON", path=path) from None
 
     async def async_set_system_mode(
         self, device_id: str, module_id: str, system_mode: SystemMode
@@ -583,8 +675,32 @@ class ThermostatClient(BaseClient):
         return setpoint_temp
 
 
+@contextmanager
+def _optional_read_error_handler() -> Generator[None]:
+    """client_error_handler for optional reads, which may safely repeat a request.
+
+    Any other transport error, such as a server disconnect, becomes a NetworkException.
+    The existing methods do not get this, because their retry would also repeat writes.
+    """
+    try:
+        with client_error_handler():
+            yield
+    except TransportError as e:
+        raise NetworkException("Unknown transport error while accessing the API. Retry the request or check the network if the issue persists.", e.request, None) from e
+
+
+def _home_id(home_id: str) -> str:
+    if not isinstance(home_id, str) or not home_id:
+        raise ValueError("home_id must be a non-empty string")
+    return home_id
+
+
 class Device:
-    """Device model representing a Vaillant boiler. Contains multiple modules."""
+    """Device model representing a Vaillant boiler. Contains multiple modules.
+
+    dhw_control is the raw API value, None when it is missing or not a string. Seen so far:
+    "instantaneous" and "water_tank". It does not show whether a hot water tank exists.
+    """
 
     def __init__(
         self,
@@ -601,6 +717,7 @@ class Device:
         system_mode: str | None = None,
         setpoint_hwb: dict = {},
         modules: list[dict] = [],
+        dhw_control: str | None = None,
         **kwargs,
     ) -> None:
         """Create new device model."""
@@ -618,6 +735,7 @@ class Device:
         self.system_mode = SystemMode(system_mode)
         self.setpoint_hwb = Setpoint(**setpoint_hwb)
         self.modules = [Module(**module) for module in modules]
+        self.dhw_control = dhw_control if isinstance(dhw_control, str) else None
 
     def __eq__(self, other: Device):
         if not isinstance(other, Device):

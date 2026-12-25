@@ -56,11 +56,13 @@ class ThermostatAuth(Auth):
             content = self._content_with_access_token(request.content)
             headers = self._headers_without_content_length(request.headers)
 
+        # Keep the extensions, which carry the request timeout.
         return Request(
             method,
             url,
             content=content,
             headers=headers,
+            extensions=request.extensions,
         )
 
     def _get_refresh_token_request(self, request: Request) -> Request:
@@ -72,6 +74,7 @@ class ThermostatAuth(Auth):
             method,
             url,
             data=data,
+            extensions=request.extensions,
         )
 
     def _process_refresh_response(self, response: Response) -> None:

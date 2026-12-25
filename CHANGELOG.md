@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — Shared read-only client for vSMART and MiGo
+
+### Added
+
+- `EcosystemProfile` with `VAILLANT_PROFILE` (default) and `MIGO_PROFILE`, selected by `profile_for_client_id`. `ThermostatClient` and `thermostat_client` take an optional `profile`; `homesdata` sends the profile's app identifier. Control requests and `homestatus` keep the Vaillant parameters.
+- Optional reads `async_get_detailed_home`, `async_get_home_config` and `async_get_readonly_device_states`, validated before they return: an error status, `error`/`errors`, another home or a non-list `rooms`/`modules` raise `NonOkResponseException`. For `getreadonlydevicestate`, an empty module list or an empty body is valid; any other body without `modules` is not.
+- `OptionalReadPolicy`: a bounded, configurable retry for the optional reads (default 2 attempts, 10 s timeout for each phase of a request). Only timeouts, network errors (server disconnects included) and 5xx responses are retried. The retry settings of existing methods are unchanged; see Fixes for how the timeout affects them.
+- `RequestUnsupportedException` for HTTP 404/405, a subclass of `RequestClientException`, so existing handlers still catch it.
+- `HomeStatus.room_records` and `HomeStatus.module_records`: raw `homestatus` records by ID, conflicting duplicates left out. Both default to empty, so positional construction keeps working. Equality compares them too; `repr` leaves them out.
+- Conversions `heating_curve_from_api`/`heating_curve_to_api` (API/10) and `hysteresis_from_api`/`hysteresis_to_api` ((API+1)/10). The heating curve was checked on the vSMART and MiGo apps, the hysteresis on vSMART only.
+- `Device.dhw_control`: the raw `getthermostatsdata` value, `None` when missing. Seen so far: `instantaneous` and `water_tank`. It does not show whether a hot water tank exists.
+- `async_get_detailed_home` and `async_get_home_config` return `HomeSettings`: the raw home in `record`, and a `ModuleSettings` per module ID with `dhw_control` (from the detailed read) and `dhw_always_on` (from `getconfigs`; its meaning is not verified). A value that was not reported is `None`.
+
+### Fixes
+
+- `ThermostatAuth` rebuilt each request without its extensions, so the request timeout (15 s, or the client's default) never reached the transport. The rebuilt requests now keep them.
+- Because the 15 s timeout now works, the existing retry of all existing methods, writes included, can send a request again after a timeout (up to 10 attempts or 5 minutes). Before, such a request waited without limit.
+
 ## 0.5.0 — Boiler system mode control
 
 - Restore `ThermostatClient.async_set_system_mode(device_id, module_id, system_mode)` via `api/setsystemmode`. Use it to switch between winter, summer and frost guard. Read back `Device.system_mode` on a subsequent refresh.

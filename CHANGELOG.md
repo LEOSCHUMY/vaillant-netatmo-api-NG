@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Shared read-only client for vSMART and MiGo
+## 0.6.0 — Shared read-only client for vSMART and MiGo
 
 ### Added
 

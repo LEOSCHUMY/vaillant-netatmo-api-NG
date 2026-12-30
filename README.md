@@ -1,10 +1,12 @@
-# vaillant-netatmo-api-ng — Next-Gen Vaillant thermostat API
+# vaillant-netatmo-api-ng — Python API for Vaillant vSMART & Saunier Duval MiGo
 
 [![Tests](https://github.com/LEOSCHUMY/vaillant-netatmo-api-NG/actions/workflows/tests.yml/badge.svg)](https://github.com/LEOSCHUMY/vaillant-netatmo-api-NG/actions/workflows/tests.yml)
 [![Support development on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20development-FF5E5B?logo=ko-fi&logoColor=white&style=for-the-badge)](https://ko-fi.com/LEOSCHUMY)
 
 > [!IMPORTANT]
 > **Breaking import change in 0.3.0:** use `vaillant_netatmo_api_ng` instead of `vaillant_netatmo_api`. The distribution name remains `vaillant-netatmo-api-ng`. Existing NG integrations built for library 0.2.0 or earlier must update their component imports and library requirement together; do not upgrade their library alone.
+
+Use the same Python client for compatible Vaillant vSMART, eRELAX and Saunier Duval MiGo thermostats. See [API usage](#api-usage) for account profiles and examples.
 
 ## About this fork
 
@@ -250,6 +252,20 @@ Similar hooks which represent some kind of application context should be used wh
 If this project is useful to you, you can optionally support maintenance of the NG fork with a tip on [Ko-fi](https://ko-fi.com/LEOSCHUMY).
 
 Contributions, testing and bug reports are equally welcome.
+
+## Contributors
+
+Thanks to everyone who develops, tests and documents this NG fork.
+
+<!-- ng-contributors:start -->
+<table>
+<tr><td align="center"><a href="https://github.com/dwaardenburg"><img src="https://github.com/dwaardenburg.png?size=128" width="60" height="60" alt="dwaardenburg"><br>dwaardenburg</a></td><td align="center"><a href="https://github.com/FabioCamin8"><img src="https://github.com/FabioCamin8.png?size=128" width="60" height="60" alt="FabioCamin8"><br>FabioCamin8</a></td><td align="center"><a href="https://github.com/LeoAlioth"><img src="https://github.com/LeoAlioth.png?size=128" width="60" height="60" alt="LeoAlioth"><br>LeoAlioth</a></td><td align="center"><a href="https://github.com/LEOSCHUMY"><img src="https://github.com/LEOSCHUMY.png?size=128" width="60" height="60" alt="LEOSCHUMY"><br>LEOSCHUMY</a></td></tr>
+</table>
+<!-- ng-contributors:end -->
+
+GitHub Actions lists authors of merged pull requests in this fork. To credit testers
+and other contributors without a pull request, add their GitHub username to
+[`.github/contributors.json`](.github/contributors.json).
 
 ## Acknowledgements
 

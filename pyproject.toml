@@ -10,7 +10,7 @@ version = "0.7.1"
 authors = [
     { name="Mislav Mandaric" },
 ]
-description = "Next-Gen community fork for managing Vaillant thermostats using Netatmo-backed APIs."
+description = "Community Python client for Vaillant vSMART, eRELAX and Saunier Duval MiGo thermostats using Netatmo-backed APIs."
 readme = "README.md"
 maintainers = [
     { name="LEOSCHUMY" },

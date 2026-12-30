@@ -43,14 +43,15 @@ class HomeStatus:
     room_records and module_records hold the raw records by stable ID, for fields
     without a typed attribute (for example heating_power_request, humidity,
     water_pressure, wifi_strength, rf_strength). A field absent from a record was
-    not reported; 0 and False are reported values. Conflicting duplicate records
-    are left out. Equality compares the raw records too; repr leaves them out.
+    not reported; 0 and False are reported values. Duplicate records retain only fields present and equal in every copy.
+    Diagnostics contain fixed categories only. Equality compares the raw records too; repr leaves them out.
     """
 
     rooms: dict[str, RoomStatus]
     boiler_statuses: dict[str, bool]
     room_records: dict[str, dict] = field(default_factory=dict, repr=False)
     module_records: dict[str, dict] = field(default_factory=dict, repr=False)
+    diagnostics: tuple[str, ...] = field(default=(), compare=False)
 
 
 def parse_home_status_snapshot(response: dict, expected_home_id: str) -> HomeStatus:
@@ -60,11 +61,7 @@ def parse_home_status_snapshot(response: dict, expected_home_id: str) -> HomeSta
     boiler readings for a repeated ID are collapsed. A conflicting, missing,
     invalid or unreachable duplicate rejects that ID for this response.
     """
-    rooms = parse_home_status(response)
-    body = response["body"]
-    home = body.get("home")
-    if not isinstance(home, dict):
-        home = body["data"]["home"]
+    home = _validated_home(response)
     if (
         not isinstance(expected_home_id, str)
         or not expected_home_id
@@ -72,10 +69,20 @@ def parse_home_status_snapshot(response: dict, expected_home_id: str) -> HomeSta
     ):
         raise InvalidHomeStatusResponse("Home status does not match requested home")
 
-    room_records = _records_by_id(home.get("rooms"))
+    diagnostics: set[str] = set()
+    raw_rooms = home.get("rooms")
+    room_records = _snapshot_records(raw_rooms, "room", diagnostics)
+    rooms = {}
+    for room_id, record in room_records.items():
+        try:
+            rooms[room_id] = _parse_room(record)
+        except InvalidHomeStatusResponse:
+            diagnostics.add("invalid_room_reading")
+
     modules = home.get("modules")
+    module_records = _snapshot_records(modules, "module", diagnostics)
     if not isinstance(modules, list):
-        return HomeStatus(rooms, {}, room_records)
+        modules = []
     readings: dict[str, bool] = {}
     rejected: set[str] = set()
     for record in modules:
@@ -94,7 +101,7 @@ def parse_home_status_snapshot(response: dict, expected_home_id: str) -> HomeSta
             rejected.add(module_id)
             continue
         readings[module_id] = value
-    return HomeStatus(rooms, readings, room_records, _records_by_id(modules))
+    return HomeStatus(rooms, readings, room_records, module_records, tuple(sorted(diagnostics)))
 
 
 def _records_by_id(records: object) -> dict[str, dict]:
@@ -115,11 +122,52 @@ def _records_by_id(records: object) -> dict[str, dict]:
     return result
 
 
-def parse_home_status(response: dict) -> dict[str, RoomStatus]:
-    """Return one status per distinct room ID from a successful API response.
+def _same_value(left: object, right: object) -> bool:
+    """Compare JSON fields without equating a boolean with a numeric fault code."""
+    if type(left) in (float, int) and type(right) in (float, int):
+        return left == right
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(_same_value(v, right[k]) for k, v in left.items())
+    if isinstance(left, list):
+        return len(left) == len(right) and all(_same_value(a, b) for a, b in zip(left, right))
+    return left == right
 
-    Does not log or include raw response data or identifiers in exceptions.
-    """
+
+def _snapshot_records(records: object, kind: str, diagnostics: set[str]) -> dict[str, dict]:
+    """Intersect all copies. A later duplicate cannot restore a disputed value."""
+    result: dict[str, dict] = {}
+    if not isinstance(records, list):
+        diagnostics.add(f"missing_{kind}_list")
+        return result
+    disputed: set[str] = set()
+    for record in records:
+        key = record.get("id") if isinstance(record, dict) else None
+        if not isinstance(key, str) or not key:
+            diagnostics.add(f"invalid_{kind}_record")
+            continue
+        if key not in result:
+            result[key] = dict(record)
+            continue
+        common = result[key]
+        if _same_value(common, record):
+            continue
+        diagnostics.add(f"conflicting_{kind}_records")
+        disputed.add(key)
+        # A disputed reachability flag must not become an implicitly reachable room.
+        if kind == "room" and ("reachable" in common or "reachable" in record) and not _same_value(
+            common.get("reachable"), record.get("reachable")
+        ):
+            common.clear()
+            continue
+        for field_name in list(common):
+            if field_name not in record or not _same_value(common[field_name], record[field_name]):
+                del common[field_name]
+    return {key: record for key, record in result.items() if key not in disputed or len(record) > 1}
+
+
+def _validated_home(response: dict) -> dict:
     if not isinstance(response, dict) or response.get("status") != "ok":
         raise InvalidHomeStatusResponse("Home status request was not successful")
 
@@ -135,6 +183,33 @@ def parse_home_status(response: dict) -> dict[str, RoomStatus]:
     if not isinstance(home, dict):
         raise InvalidHomeStatusResponse("Missing home status home object")
 
+    return home
+
+
+def _parse_room(raw_room: dict) -> RoomStatus:
+    room_id = raw_room.get("id")
+    if not isinstance(room_id, str) or not room_id:
+        raise InvalidHomeStatusResponse("Room record has no valid ID")
+
+    temp = _temperature(raw_room.get("therm_measured_temperature"))
+    setpoint = _temperature(raw_room.get("therm_setpoint_temperature"))
+    reachable = raw_room.get("reachable")
+    if reachable is not None and not isinstance(reachable, bool):
+        raise InvalidHomeStatusResponse("Invalid room reachability")
+
+    return RoomStatus(
+        room_id,
+        temp,
+        setpoint,
+        reachable,
+        _setpoint_mode(raw_room.get("therm_setpoint_mode")),
+        _end_time(raw_room.get("therm_setpoint_end_time")),
+    )
+
+
+def parse_home_status(response: dict) -> dict[str, RoomStatus]:
+    """Keep strict validation for the original room-only API."""
+    home = _validated_home(response)
     rooms = home.get("rooms")
     if not isinstance(rooms, list):
         raise InvalidHomeStatusResponse("Missing home status rooms list")
@@ -143,24 +218,8 @@ def parse_home_status(response: dict) -> dict[str, RoomStatus]:
     for raw_room in rooms:
         if not isinstance(raw_room, dict):
             raise InvalidHomeStatusResponse("Invalid room record")
-        room_id = raw_room.get("id")
-        if not isinstance(room_id, str) or not room_id:
-            raise InvalidHomeStatusResponse("Room record has no valid ID")
-
-        temp = _temperature(raw_room.get("therm_measured_temperature"))
-        setpoint = _temperature(raw_room.get("therm_setpoint_temperature"))
-        reachable = raw_room.get("reachable")
-        if reachable is not None and not isinstance(reachable, bool):
-            raise InvalidHomeStatusResponse("Invalid room reachability")
-
-        status = RoomStatus(
-            room_id,
-            temp,
-            setpoint,
-            reachable,
-            _setpoint_mode(raw_room.get("therm_setpoint_mode")),
-            _end_time(raw_room.get("therm_setpoint_end_time")),
-        )
+        status = _parse_room(raw_room)
+        room_id = status.room_id
         previous = result.get(room_id)
         if previous is not None and previous != status:
             raise InvalidHomeStatusResponse("Conflicting duplicate room records")
@@ -183,7 +242,10 @@ def _temperature(value: object) -> float | None:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise InvalidHomeStatusResponse("Invalid temperature type")
-    result = float(value)
+    try:
+        result = float(value)
+    except OverflowError:
+        raise InvalidHomeStatusResponse("Non-finite temperature") from None
     if not isfinite(result):
         raise InvalidHomeStatusResponse("Non-finite temperature")
     return result

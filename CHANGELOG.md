@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Isolate invalid room readings from module diagnostics in home status snapshots. Keep only fields shared by all duplicate records. Conflicting room reachability prevents use of the room. The room-only API remains strict.
+- Expose fixed diagnostic categories through `HomeStatus.diagnostics` without identifiers or payloads.
+
 ## 0.7.1 — Application errors on all writes
 
 ### Fixes

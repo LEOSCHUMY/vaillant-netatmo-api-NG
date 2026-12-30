@@ -1,0 +1,39 @@
+name: Update NG contributors
+on:
+  push:
+    branches: [master]
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: ng-contributors
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.repository == 'LEOSCHUMY/vaillant-netatmo-api-NG' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: master
+          persist-credentials: false
+      - name: Refresh the contributor table from this fork's merged PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls?state=closed&per_page=100" \
+            | python3 .github/scripts/contributors.py
+          git diff --quiet -- README.md && exit 0
+          # Refuse to overwrite a README that changed since checkout.
+          gh api --silent --method PUT "repos/$GITHUB_REPOSITORY/contents/README.md" \
+            -f branch=master -f sha="$(git rev-parse HEAD:README.md)" \
+            -f message="docs: refresh NG contributors" \
+            -f content="$(base64 -w0 README.md)"

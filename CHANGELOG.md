@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Application errors on all writes
+## 0.7.1 — Application errors on all writes
 
 ### Fixes
 

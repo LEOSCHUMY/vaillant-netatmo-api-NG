@@ -188,3 +188,25 @@ def test_conflicting_fault_lists_and_missing_flags_cannot_report_ok():
     data = response([{"id": "gateway", "boiler_error": [], "ebus_error": False, "wifi_strength": 0},
                      {"id": "gateway", "boiler_error": [1], "wifi_strength": 0}])
     assert parse_home_status_snapshot(data, "home").module_records == {"gateway": {"id": "gateway", "wifi_strength": 0}}
+
+
+@pytest.mark.parametrize("flag", [0, 1, "false", [], {}])
+def test_bad_reachability_excludes_raw_room_but_keeps_modules(flag):
+    data = response([{"id": "gateway", "ebus_error": False}])
+    rooms = data["body"]["home"]["rooms"]
+    rooms.append({"id": "bad", "reachable": flag, "humidity": 42, "heating_power_request": 30})
+    snapshot = parse_home_status_snapshot(data, "home")
+    assert set(snapshot.rooms) == set(snapshot.room_records) == {"room"}
+    assert snapshot.module_records["gateway"]["ebus_error"] is False
+    assert snapshot.diagnostics == ("invalid_room_reading",)
+    assert rooms[1]["humidity"] == 42
+
+
+@pytest.mark.parametrize("flag", [False, True, None])
+def test_valid_or_unspecified_reachability_preserves_room_record(flag):
+    data = response([])
+    data["body"]["home"]["rooms"][0].update(reachable=flag, humidity=42)
+    snapshot = parse_home_status_snapshot(data, "home")
+    assert snapshot.rooms["room"].reachable is flag
+    assert snapshot.room_records["room"]["humidity"] == 42
+    assert not snapshot.diagnostics

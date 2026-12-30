@@ -71,9 +71,14 @@ def parse_home_status_snapshot(response: dict, expected_home_id: str) -> HomeSta
 
     diagnostics: set[str] = set()
     raw_rooms = home.get("rooms")
-    room_records = _snapshot_records(raw_rooms, "room", diagnostics)
+    room_records = {}
     rooms = {}
-    for room_id, record in room_records.items():
+    for room_id, record in _snapshot_records(raw_rooms, "room", diagnostics).items():
+        # Raw humidity and power consumers also rely on reachability.
+        if record.get("reachable") is not None and not isinstance(record["reachable"], bool):
+            diagnostics.add("invalid_room_reading")
+            continue
+        room_records[room_id] = record
         try:
             rooms[room_id] = _parse_room(record)
         except InvalidHomeStatusResponse:

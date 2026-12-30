@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Application errors on all writes
+
+### Fixes
+
+- The eight older methods that change state now check the whole HTTP 200 response, not only its `status`: `async_set_system_mode`, `async_set_home_data`, `async_set_state_for_room`, `async_set_state_for_module`, `async_sync_schedule`, `async_switch_schedule`, `async_modify_device_params` and `async_set_hot_water_temperature`.
+  - A non-empty `error` or `errors`, at the top level or in `body`, raises `NonOkResponseException`. Before, the call returned as if the change had been accepted. Empty ones are not errors.
+  - `status: ok` is still required. A response without a status, or one that is not a JSON object, now raises `NonOkResponseException` instead of `KeyError` or `TypeError`.
+  - `NonOkResponseException` is not an `ApiException`, so callers that catch only `ApiException` do not catch it. This was already the case for a status other than `ok`.
+  - Payloads and retries are unchanged: such a response is not repeated.
+
 ## 0.7.0 — Heating anticipation and room temperature offset
 
 ### Added

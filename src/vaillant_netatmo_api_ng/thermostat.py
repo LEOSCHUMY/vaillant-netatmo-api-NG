@@ -299,10 +299,7 @@ class ThermostatClient(BaseClient):
             data=data,
         )
 
-        if body["status"] != _RESPONSE_STATUS_OK:
-            raise NonOkResponseException(
-                "Unknown response error. Check the log for more details.", path=path, data=data, body=body
-            )
+        _require_ok_status(path, data, body)
 
     async def async_set_home_data(
         self,
@@ -335,10 +332,7 @@ class ThermostatClient(BaseClient):
             json=data,
         )
 
-        if body["status"] != _RESPONSE_STATUS_OK:
-            raise NonOkResponseException(
-                "Unknown response error. Check the log for more details.", path=path, data=data, body=body
-            )
+        _require_ok_status(path, data, body)
 
     async def async_set_heating_anticipation(self, home_id: str, anticipation: bool) -> None:
         """
@@ -429,10 +423,7 @@ class ThermostatClient(BaseClient):
             json=data,
         )
 
-        if body["status"] != _RESPONSE_STATUS_OK:
-            raise NonOkResponseException(
-                "Unknown response error. Check the log for more details.", path=path, data=data, body=body
-            )
+        _require_ok_status(path, data, body)
 
     async def async_set_state_for_module(
         self,
@@ -463,10 +454,7 @@ class ThermostatClient(BaseClient):
             json=data,
         )
 
-        if body["status"] != _RESPONSE_STATUS_OK:
-            raise NonOkResponseException(
-                "Unknown response error. Check the log for more details.", path=path, data=data, body=body
-            )
+        _require_ok_status(path, data, body)
 
     async def async_get_thermostats_data(self) -> list[Device]:
         """
@@ -611,10 +599,7 @@ class ThermostatClient(BaseClient):
             data=data,
         )
 
-        if body["status"] != _RESPONSE_STATUS_OK:
-            raise NonOkResponseException(
-                "Unknown response error. Check the log for more details.", path=path, data=data, body=body
-            )
+        _require_ok_status(path, data, body)
 
     async def async_switch_schedule(
         self,
@@ -640,10 +625,7 @@ class ThermostatClient(BaseClient):
             data=data,
         )
 
-        if body["status"] != _RESPONSE_STATUS_OK:
-            raise NonOkResponseException(
-                "Unknown response error. Check the log for more details.", path=path, data=data, body=body
-            )
+        _require_ok_status(path, data, body)
 
     async def async_modify_device_params(
         self,
@@ -667,10 +649,7 @@ class ThermostatClient(BaseClient):
             data=data,
         )
 
-        if body["status"] != _RESPONSE_STATUS_OK:
-            raise NonOkResponseException(
-                "Unknown response error. Check the log for more details.", path=path, data=data, body=body
-            )
+        _require_ok_status(path, data, body)
 
     async def async_set_hot_water_temperature(
         self,
@@ -695,10 +674,7 @@ class ThermostatClient(BaseClient):
             data=data,
         )
 
-        if body["status"] != _RESPONSE_STATUS_OK:
-            raise NonOkResponseException(
-                "Unknown response error. Check the log for more details.", path=path, data=data, body=body
-            )
+        _require_ok_status(path, data, body)
 
     def _get_setpoint_endtime(
         self,
@@ -755,6 +731,17 @@ def _optional_read_error_handler() -> Generator[None]:
             yield
     except TransportError as e:
         raise NetworkException("Unknown transport error while accessing the API. Retry the request or check the network if the issue persists.", e.request, None) from e
+
+
+def _require_ok_status(path: str, data: dict, body: object) -> None:
+    """Raise NonOkResponseException unless a write's HTTP 200 response says status "ok" and reports no error.
+
+    Unlike in reports_error, a missing status is an error here.
+    """
+    if reports_error(body) or "status" not in body:
+        raise NonOkResponseException(
+            "Unknown response error. Check the log for more details.", path=path, data=data, body=body
+        )
 
 
 def _home_id(home_id: str) -> str:

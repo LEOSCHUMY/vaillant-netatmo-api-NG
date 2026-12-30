@@ -32,10 +32,10 @@ This fork is also independent of the original project's maintainer. See [LICENSE
 
 ## Installation
 
-Choose a **published version** from [PyPI](https://pypi.org/project/vaillant-netatmo-api-ng/) or [GitHub Releases](https://github.com/LEOSCHUMY/vaillant-netatmo-api-NG/releases), and read the documentation at that release tag. Merging release preparation does not publish the package; the command below requires version 0.7.0 to be available on PyPI.
+Choose a **published version** from [PyPI](https://pypi.org/project/vaillant-netatmo-api-ng/) or [GitHub Releases](https://github.com/LEOSCHUMY/vaillant-netatmo-api-NG/releases), and read the documentation at that release tag. Merging release preparation does not publish the package; the command below requires version 0.7.1 to be available on PyPI.
 
 ```bash
-python -m pip install 'vaillant-netatmo-api-ng==0.7.0'
+python -m pip install 'vaillant-netatmo-api-ng==0.7.1'
 ```
 
 The **distribution name** is `vaillant-netatmo-api-ng`; version **0.3.0 and later** uses the separate Python **import name** `vaillant_netatmo_api_ng`:
@@ -204,7 +204,7 @@ Each request has a 15 s timeout for each of its phases. The existing reads are r
 
 The methods that change state (`async_set_*`, `async_sync_schedule`, `async_switch_schedule` and `async_modify_device_params`) are repeated only when the request was never sent (connection failed or timed out, no free connection in the pool). After any other timeout, a lost connection or a 5xx response the server may already have applied the change, so the request is not repeated and the exception is raised: `NetworkTimeoutException`, `NetworkException`, `RemoteProtocolError` or `RequestServerException`. These methods do not follow redirects either, whatever the `follow_redirects` setting of the client, and raise `RequestException`. Read the state back before sending the change again.
 
-An HTTP 200 response can report an application error too. All these methods then raise `NonOkResponseException`: for a status other than `ok`, or for a non-empty `error` or `errors` at the top level or in `body` (unreleased for the methods older than 0.7.0). A missing status is an error as well, except for `async_set_heating_anticipation` and `async_set_room_temperature_offset`. `NonOkResponseException` is not an `ApiException`, so catch it separately.
+An HTTP 200 response can report an application error too. All these methods then raise `NonOkResponseException`: for a status other than `ok`, or for a non-empty `error` or `errors` at the top level or in `body` (since 0.7.1 for the eight methods introduced before 0.7.0). A missing status is an error as well, except for `async_set_heating_anticipation` and `async_set_room_temperature_offset`. `NonOkResponseException` is not an `ApiException`, so catch it separately.
 
 For reads and writes alike, 401/403 leads to one token refresh and one repeat of the request, and 429 is raised at once.
 

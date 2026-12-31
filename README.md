@@ -29,6 +29,7 @@ This fork is also independent of the original project's maintainer. See [LICENSE
 - `ThermostatClient.async_get_homes_data()` for homes, rooms and `Room.module_ids`.
 - `ThermostatClient.async_get_home_status(home_id)` for room status (including measured temperature, target temperature and reachability) keyed by room ID.
 - Available since `0.1.1`: `ThermostatClient.async_get_home_status_snapshot(home_id)` returns a `HomeStatus` with `rooms` and `boiler_statuses` from one request. Boiler readings are keyed by module ID, including explicit `False`; missing, invalid, unreachable or conflicting duplicate readings are omitted. Consumers should match module IDs against their home topology and retain a legacy fallback. The room-only method remains compatible.
+- Snapshot diagnostics are fixed category names in `HomeStatus.diagnostics`. A malformed room or a missing room list no longer discards other valid readings. A mismatched home still rejects the entire snapshot. Duplicate fields must agree across all copies, including explicit zero and false. A conflict in room reachability excludes the room. No previous snapshot is reused.
 - Defensive validation for malformed responses and duplicate or conflicting room records.
 - No fabricated measurement timestamp: the `homestatus` response does not provide a verified temperature acquisition time.
 
@@ -121,6 +122,13 @@ They run under `OptionalReadPolicy` (default: 2 attempts, 10 s timeout, at most 
 With the MiGo profile, `getconfigs` and `getreadonlydevicestate` are repeated by GET when the POST is answered with 405. This is an extra request within the same attempt. For `getconfigs` it puts the home ID in the URL, so httpx's INFO logging shows it.
 
 `Home.record` is the raw record of each home returned by `async_get_homes_data`, for fields without a typed attribute such as `therm_mode`, `therm_mode_endtime` and `schedules`. `Home` equality ignores it.
+
+A malformed non-null room reachability flag excludes that room from both snapshot mappings, including humidity and heating power. Missing or null reachability remains unspecified.
+
+`HomeStatus.reachability_conflicts` identifies modules with inconsistent reachability
+across copies in the current snapshot, including a boolean paired with a missing flag.
+Consumers should report unknown connectivity instead of using a room fallback for those modules.
+This set is excluded from the snapshot representation.
 
 `HomeStatus.room_records` and `HomeStatus.module_records` give the raw `homestatus` records by ID for fields without a typed attribute, such as `heating_power_request`, `humidity`, `water_pressure`, `wifi_strength` and `rf_strength`. A missing key means not reported; `0` and `False` are values. `HomeStatus` equality compares the raw records too; `repr` leaves them out.
 

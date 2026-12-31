@@ -52,6 +52,8 @@ class HomeStatus:
     room_records: dict[str, dict] = field(default_factory=dict, repr=False)
     module_records: dict[str, dict] = field(default_factory=dict, repr=False)
     diagnostics: tuple[str, ...] = field(default=(), compare=False)
+    # Distinguish disputed flags from absent ones without exposing IDs in logs.
+    reachability_conflicts: frozenset[str] = field(default_factory=frozenset, repr=False)
 
 
 def parse_home_status_snapshot(response: dict, expected_home_id: str) -> HomeStatus:
@@ -90,11 +92,19 @@ def parse_home_status_snapshot(response: dict, expected_home_id: str) -> HomeSta
         modules = []
     readings: dict[str, bool] = {}
     rejected: set[str] = set()
+    first_flags: dict[str, object] = {}
+    conflicts: set[str] = set()
     for record in modules:
         if not isinstance(record, dict):
             continue
         module_id = record.get("id")
-        if not isinstance(module_id, str) or not module_id or module_id in rejected:
+        if not isinstance(module_id, str) or not module_id:
+            continue
+        # Check every copy, even when boiler_status was already rejected.
+        flag = record.get("reachable")
+        if not _same_value(first_flags.setdefault(module_id, flag), flag):
+            conflicts.add(module_id)
+        if module_id in rejected:
             continue
         value = record.get("boiler_status")
         if (
@@ -106,7 +116,10 @@ def parse_home_status_snapshot(response: dict, expected_home_id: str) -> HomeSta
             rejected.add(module_id)
             continue
         readings[module_id] = value
-    return HomeStatus(rooms, readings, room_records, module_records, tuple(sorted(diagnostics)))
+    return HomeStatus(
+        rooms, readings, room_records, module_records, tuple(sorted(diagnostics)),
+        reachability_conflicts=frozenset(conflicts),
+    )
 
 
 def _records_by_id(records: object) -> dict[str, dict]:

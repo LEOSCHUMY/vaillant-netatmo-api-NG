@@ -210,3 +210,24 @@ def test_valid_or_unspecified_reachability_preserves_room_record(flag):
     assert snapshot.rooms["room"].reachable is flag
     assert snapshot.room_records["room"]["humidity"] == 42
     assert not snapshot.diagnostics
+
+
+@pytest.mark.parametrize("flags", [(True, False), (False, True), (True, None, False),
+                                   (True, True, False), (False, True, True), (True, 1)])
+def test_disputed_module_reachability_survives_record_intersection(flags):
+    records = [{"id": "private-module", "reachable": flag} for flag in flags]
+    snapshot = parse_home_status_snapshot(response(records), "home")
+    assert snapshot.reachability_conflicts == {"private-module"}
+    assert "private-module" not in repr(snapshot)
+    assert "private-module" not in snapshot.module_records
+    assert snapshot.diagnostics == ("conflicting_module_records",)
+
+
+def test_disputed_module_flag_is_scoped_to_one_module_and_refresh():
+    one = {"id": "a", "battery_state": "high"}
+    two = {"id": "b", "reachable": False}
+    snapshot = parse_home_status_snapshot(response([one, two, {**one, "reachable": True}, two]), "home")
+    assert snapshot.reachability_conflicts == {"a"}
+    assert snapshot.module_records["a"] == one
+    assert snapshot.module_records["b"] == two
+    assert not parse_home_status_snapshot(response([one, one, two]), "home").reachability_conflicts

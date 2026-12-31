@@ -29,16 +29,16 @@ This fork is also independent of the original project's maintainer. See [LICENSE
 - `ThermostatClient.async_get_homes_data()` for homes, rooms and `Room.module_ids`.
 - `ThermostatClient.async_get_home_status(home_id)` for room status (including measured temperature, target temperature and reachability) keyed by room ID.
 - Available since `0.1.1`: `ThermostatClient.async_get_home_status_snapshot(home_id)` returns a `HomeStatus` with `rooms` and `boiler_statuses` from one request. Boiler readings are keyed by module ID, including explicit `False`; missing, invalid, unreachable or conflicting duplicate readings are omitted. Consumers should match module IDs against their home topology and retain a legacy fallback. The room-only method remains compatible.
-- Snapshot diagnostics are fixed category names in `HomeStatus.diagnostics`. A malformed room or a missing room list no longer discards other valid readings. A mismatched home still rejects the entire snapshot. Duplicate fields must agree across all copies, including explicit zero and false. A conflict in room reachability excludes the room. No previous snapshot is reused.
+- Since `0.7.2`, snapshot diagnostics are fixed category names in `HomeStatus.diagnostics`. A malformed room or a missing room list no longer discards other valid readings. A mismatched home still rejects the entire snapshot. Duplicate fields must agree across all copies, including explicit zero and false. A conflict in room reachability excludes the room. No previous snapshot is reused.
 - Defensive validation for malformed responses and duplicate or conflicting room records.
 - No fabricated measurement timestamp: the `homestatus` response does not provide a verified temperature acquisition time.
 
 ## Installation
 
-Choose a **published version** from [PyPI](https://pypi.org/project/vaillant-netatmo-api-ng/) or [GitHub Releases](https://github.com/LEOSCHUMY/vaillant-netatmo-api-NG/releases), and read the documentation at that release tag. Merging release preparation does not publish the package; the command below requires version 0.7.1 to be available on PyPI.
+Choose a **published version** from [PyPI](https://pypi.org/project/vaillant-netatmo-api-ng/) or [GitHub Releases](https://github.com/LEOSCHUMY/vaillant-netatmo-api-NG/releases), and read the documentation at that release tag. Merging release preparation does not publish the package; the command below requires version 0.7.2 to be available on PyPI.
 
 ```bash
-python -m pip install 'vaillant-netatmo-api-ng==0.7.1'
+python -m pip install 'vaillant-netatmo-api-ng==0.7.2'
 ```
 
 The **distribution name** is `vaillant-netatmo-api-ng`; version **0.3.0 and later** uses the separate Python **import name** `vaillant_netatmo_api_ng`:

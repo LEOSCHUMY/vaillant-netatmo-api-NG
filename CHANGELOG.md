@@ -1,11 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.7.2 — Partial home status responses
 
-- Distinguish disputed module reachability from omitted flags without exposing module IDs in diagnostics.
+### Fixes
 
-- Isolate invalid room readings from module diagnostics in home status snapshots. Keep only fields shared by all duplicate records. Conflicting or malformed room reachability excludes both typed and raw room readings. The room-only API remains strict.
-- Expose fixed diagnostic categories through `HomeStatus.diagnostics` without identifiers or payloads.
+- Keep valid module readings when individual rooms or the room list are malformed. A failed response or a mismatched home ID still rejects the entire snapshot.
+- Keep only fields present and equal in every duplicate record. Exclude both typed and raw room readings when reachability is disputed or malformed.
+- Preserve the strict room-only API and conservative boiler status checks. No extra reads, changes to retry behavior or reuse of previous snapshots.
+
+### Added
+
+- `HomeStatus.diagnostics` reports fixed categories without identifiers or payloads.
+- `HomeStatus.reachability_conflicts` identifies modules with disputed reachability so callers can distinguish conflicts from omitted flags. The snapshot representation excludes this set.
+
+Thanks to @FabioCamin8 for reviewing and testing the changes with MiGo.
 
 ## 0.7.1 — Application errors on all writes
 

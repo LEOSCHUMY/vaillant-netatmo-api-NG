@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.3 — Bounded home status recovery
+
+- Add an opt-in single home status POST with a two-second deadline and no internal retry, token refresh or redirect. Existing read policies remain unchanged.
+- Track conflicting fields by record in `HomeStatus.disputed_fields`, excluded from the snapshot representation.
+- Thanks to @FabioCamin8 for reviewing #31 and testing cancellation, timeouts and MiGo compatibility.
+
 ## 0.7.2 — Partial home status responses
 
 ### Fixes

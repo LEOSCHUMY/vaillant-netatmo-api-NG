@@ -53,6 +53,7 @@ class HomeStatus:
     module_records: dict[str, dict] = field(default_factory=dict, repr=False)
     diagnostics: tuple[str, ...] = field(default=(), compare=False)
     # Distinguish disputed flags from absent ones without exposing IDs in logs.
+    disputed_fields: frozenset[tuple[str, str, str]] = field(default_factory=frozenset, repr=False, kw_only=True)
     reachability_conflicts: frozenset[str] = field(default_factory=frozenset, repr=False)
 
 
@@ -72,10 +73,11 @@ def parse_home_status_snapshot(response: dict, expected_home_id: str) -> HomeSta
         raise InvalidHomeStatusResponse("Home status does not match requested home")
 
     diagnostics: set[str] = set()
+    disputed_fields = set()
     raw_rooms = home.get("rooms")
     room_records = {}
     rooms = {}
-    for room_id, record in _snapshot_records(raw_rooms, "room", diagnostics).items():
+    for room_id, record in _snapshot_records(raw_rooms, "room", diagnostics, disputed_fields).items():
         # Raw humidity and power consumers also rely on reachability.
         if record.get("reachable") is not None and not isinstance(record["reachable"], bool):
             diagnostics.add("invalid_room_reading")
@@ -87,7 +89,7 @@ def parse_home_status_snapshot(response: dict, expected_home_id: str) -> HomeSta
             diagnostics.add("invalid_room_reading")
 
     modules = home.get("modules")
-    module_records = _snapshot_records(modules, "module", diagnostics)
+    module_records = _snapshot_records(modules, "module", diagnostics, disputed_fields)
     if not isinstance(modules, list):
         modules = []
     readings: dict[str, bool] = {}
@@ -118,7 +120,7 @@ def parse_home_status_snapshot(response: dict, expected_home_id: str) -> HomeSta
         readings[module_id] = value
     return HomeStatus(
         rooms, readings, room_records, module_records, tuple(sorted(diagnostics)),
-        reachability_conflicts=frozenset(conflicts),
+        reachability_conflicts=frozenset(conflicts), disputed_fields=frozenset(disputed_fields),
     )
 
 
@@ -153,7 +155,7 @@ def _same_value(left: object, right: object) -> bool:
     return left == right
 
 
-def _snapshot_records(records: object, kind: str, diagnostics: set[str]) -> dict[str, dict]:
+def _snapshot_records(records: object, kind: str, diagnostics: set[str], disputed_fields: set) -> dict[str, dict]:
     """Intersect all copies. A later duplicate cannot restore a disputed value."""
     result: dict[str, dict] = {}
     if not isinstance(records, list):
@@ -173,6 +175,9 @@ def _snapshot_records(records: object, kind: str, diagnostics: set[str]) -> dict
             continue
         diagnostics.add(f"conflicting_{kind}_records")
         disputed.add(key)
+        for name in common.keys() | record.keys():
+            if not _same_value(common.get(name), record.get(name)):
+                disputed_fields.add((kind, key, name))
         # A disputed reachability flag must not become an implicitly reachable room.
         if kind == "room" and ("reachable" in common or "reachable" in record) and not _same_value(
             common.get("reachable"), record.get("reachable")

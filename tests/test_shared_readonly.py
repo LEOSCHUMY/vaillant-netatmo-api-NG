@@ -10,6 +10,7 @@ import pytest
 from tenacity import wait_fixed
 
 from vaillant_netatmo_api_ng import (
+    ApiException,
     MIGO_PROFILE,
     VAILLANT_PROFILE,
     NetworkException,
@@ -574,3 +575,38 @@ def test_home_record_keeps_untyped_fields():
     assert home.record is not raw
     assert home == Home(id="home", rooms=[{"id": "room"}])
     assert Home().record == {"id": None, "name": "", "rooms": []}
+
+
+@pytest.mark.parametrize("code", [401, 403, 429, 503, 307])
+async def test_recovery_never_replays(code):
+    client, calls = make_client(lambda r, n: httpx.Response(code, headers={"Location": "/other"}, json={}))
+    with pytest.raises(ApiException):
+        await client.async_get_home_status_snapshot_once("home")
+    assert len(calls) == 1
+
+
+async def test_recovery_has_normal_payload_and_short_timeout():
+    client, calls = make_client(lambda r, n: {"status": "ok", "body": {"home": HOME}}, MIGO_PROFILE)
+    expected = await client.async_get_home_status_snapshot("home")
+    assert await client.async_get_home_status_snapshot_once("home") == expected
+    assert len(calls) == 2
+    assert body(calls[0]) == body(calls[1])
+    assert calls[0].headers["authorization"] == calls[1].headers["authorization"]
+    assert calls[1].extensions["timeout"]["read"] == 2.0
+
+
+async def test_recovery_total_timeout():
+    client, calls = make_client(lambda r, n: asyncio.sleep(4))
+    with pytest.raises(TimeoutError):
+        await client.async_get_home_status_snapshot_once("home")
+    assert len(calls) == 1
+
+
+def test_disputed_fields_are_scoped_and_private():
+    home = {"id": "home", "rooms": [], "modules": [
+        {"id": "private", "rf_strength": 55, "reachable": True},
+        {"id": "private", "rf_strength": 56, "reachable": True},
+    ]}
+    status = parse_home_status_snapshot({"status": "ok", "body": {"home": home}}, "home")
+    assert status.disputed_fields == {("module", "private", "rf_strength")}
+    assert "private" not in repr(status)

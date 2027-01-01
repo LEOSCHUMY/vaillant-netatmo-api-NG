@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 
@@ -192,19 +193,33 @@ class ThermostatClient(BaseClient):
         response = await self._async_get_home_status_response(home_id)
         return parse_home_status_snapshot(response, home_id)
 
-    async def _async_get_home_status_response(self, home_id: str) -> dict:
-        """Request the raw home status without logging its payload."""
+    async def async_get_home_status_snapshot_once(self, home_id: str) -> HomeStatus:
+        """One bounded recovery POST, without token refresh, redirects or retry loops."""
+        async with asyncio.timeout(2):
+            with _optional_read_error_handler():
+                response = await self._client.post(
+                    f"{_API_HOST}{_HOME_STATUS_PATH}",
+                    json=self._status_payload(home_id),
+                    auth=self._auth.authorize_once,
+                    timeout=2.0,
+                    follow_redirects=False,
+                )
+                response.raise_for_status()
+                return parse_home_status_snapshot(response.json(), home_id)
+
+    @staticmethod
+    def _status_payload(home_id: str) -> dict:
         if not isinstance(home_id, str) or not home_id:
             raise ValueError("home_id must be a non-empty string")
+        return {
+            "home_id": home_id,
+            "app_type": _VAILLANT_APP_ID,
+            "app_version": _VAILLANT_APP_VERSION,
+        }
 
-        return await self._post(
-            _HOME_STATUS_PATH,
-            json={
-                "home_id": home_id,
-                "app_type": _VAILLANT_APP_ID,
-                "app_version": _VAILLANT_APP_VERSION,
-            },
-        )
+    async def _async_get_home_status_response(self, home_id: str) -> dict:
+        """Request the raw home status without logging its payload."""
+        return await self._post(_HOME_STATUS_PATH, json=self._status_payload(home_id))
 
     async def async_get_detailed_home(self, home_id: str) -> HomeSettings:
         """Optional read: one home's homesdata record with detailed_config.

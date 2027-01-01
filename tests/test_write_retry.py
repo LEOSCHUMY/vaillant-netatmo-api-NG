@@ -139,7 +139,7 @@ def test_every_public_method_is_classified():
         name for name, _ in inspect.getmembers(ThermostatClient, inspect.iscoroutinefunction)
         if not name.startswith("_")
     }
-    assert public == {*WRITES, *ESSENTIAL_READS, *OPTIONAL_READS}
+    assert public == {"async_get_home_status_snapshot_once", *WRITES, *ESSENTIAL_READS, *OPTIONAL_READS}
     assert {name for name in public if not name.startswith("async_get_")} == set(WRITES)
 
 

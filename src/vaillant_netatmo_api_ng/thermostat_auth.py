@@ -36,15 +36,15 @@ class ThermostatAuth(Auth):
         Adds access token to request. If it fails, refreshes token and tries again.
         """
 
-        response = yield self._get_access_token_request(request)
+        response = yield self.authorize_once(request)
 
         if response.status_code == codes.UNAUTHORIZED or response.status_code == codes.FORBIDDEN:
             refresh_response = yield self._get_refresh_token_request(request)
             self._process_refresh_response(refresh_response)
 
-            yield self._get_access_token_request(request)
+            yield self.authorize_once(request)
 
-    def _get_access_token_request(self, request: Request) -> Request:
+    def authorize_once(self, request: Request) -> Request:
         method = request.method
         url = request.url
         content = request.content
